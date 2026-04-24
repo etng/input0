@@ -14,6 +14,117 @@ pub struct AudioDeviceInfo {
     pub is_default: bool,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ResolvedInputDeviceKind {
+    SystemDefault,
+    Configured,
+    FallbackToDefault,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ResolvedInputDeviceInfo {
+    pub selected_name: String,
+    pub configured_name: Option<String>,
+    pub default_name: Option<String>,
+    pub selection_kind: ResolvedInputDeviceKind,
+}
+
+pub(crate) fn resolve_input_device_selection(
+    configured_name: Option<&str>,
+    available_names: &[String],
+    default_name: Option<&str>,
+) -> Result<ResolvedInputDeviceInfo, AppError> {
+    let normalized_default = default_name
+        .filter(|name| available_names.iter().any(|candidate| candidate == name))
+        .map(|name| name.to_string());
+
+    let normalized_configured = configured_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| name.to_string());
+
+    if available_names.is_empty() {
+        return Err(AppError::Audio("No input device found".to_string()));
+    }
+
+    if let Some(configured) = normalized_configured.clone() {
+        if available_names.iter().any(|candidate| candidate == &configured) {
+            return Ok(ResolvedInputDeviceInfo {
+                selected_name: configured.clone(),
+                configured_name: Some(configured),
+                default_name: normalized_default,
+                selection_kind: ResolvedInputDeviceKind::Configured,
+            });
+        }
+
+        let selected_name = normalized_default.clone().ok_or_else(|| {
+            AppError::Audio("No default input device found".to_string())
+        })?;
+
+        return Ok(ResolvedInputDeviceInfo {
+            selected_name,
+            configured_name: Some(configured),
+            default_name: normalized_default,
+            selection_kind: ResolvedInputDeviceKind::FallbackToDefault,
+        });
+    }
+
+    let selected_name = normalized_default.clone().ok_or_else(|| {
+        AppError::Audio("No default input device found".to_string())
+    })?;
+
+    Ok(ResolvedInputDeviceInfo {
+        selected_name,
+        configured_name: None,
+        default_name: normalized_default,
+        selection_kind: ResolvedInputDeviceKind::SystemDefault,
+    })
+}
+
+fn resolve_input_device(
+    configured_name: Option<&str>,
+) -> Result<(cpal::Device, ResolvedInputDeviceInfo), AppError> {
+    let host = cpal::default_host();
+    let default_name = host.default_input_device().and_then(|d| d.name().ok());
+
+    let devices = host
+        .input_devices()
+        .map_err(|e| AppError::Audio(format!("Failed to enumerate input devices: {}", e)))?
+        .filter_map(|device| device.name().ok().map(|name| (device, name)))
+        .collect::<Vec<_>>();
+
+    let available_names = devices
+        .iter()
+        .map(|(_, name)| name.clone())
+        .collect::<Vec<_>>();
+
+    let resolved = resolve_input_device_selection(
+        configured_name,
+        &available_names,
+        default_name.as_deref(),
+    )?;
+
+    let device = devices
+        .into_iter()
+        .find(|(_, name)| name == &resolved.selected_name)
+        .map(|(device, _)| device)
+        .ok_or_else(|| {
+            AppError::Audio(format!(
+                "Resolved input device '{}' is no longer available",
+                resolved.selected_name
+            ))
+        })?;
+
+    Ok((device, resolved))
+}
+
+pub fn get_active_input_device(
+    configured_name: Option<&str>,
+) -> Result<ResolvedInputDeviceInfo, AppError> {
+    resolve_input_device(configured_name).map(|(_, resolved)| resolved)
+}
+
 pub fn list_input_devices() -> Vec<AudioDeviceInfo> {
     let host = cpal::default_host();
     let default_name = host.default_input_device().and_then(|d| d.name().ok());
@@ -41,35 +152,20 @@ pub struct AudioRecorder {
 
 impl AudioRecorder {
     pub fn new(device_name: Option<&str>) -> Result<Self, AppError> {
-        let host = cpal::default_host();
+        let (device, resolved) = resolve_input_device(device_name)?;
 
-        let device = if let Some(name) = device_name {
-            if name.is_empty() {
-                host.default_input_device()
-                    .ok_or_else(|| AppError::Audio("No default input device found".to_string()))?
-            } else {
-                host.input_devices()
-                    .map_err(|e| {
-                        AppError::Audio(format!("Failed to enumerate input devices: {}", e))
-                    })?
-                    .find(|d| d.name().ok().as_deref() == Some(name))
-                    .ok_or_else(|| {
-                        log::warn!(
-                            "Configured input device '{}' not found, falling back to default",
-                            name
-                        );
-                        AppError::Audio(format!("Input device '{}' not found", name))
-                    })
-                    .or_else(|_| {
-                        host.default_input_device().ok_or_else(|| {
-                            AppError::Audio("No default input device found".to_string())
-                        })
-                    })?
+        if matches!(
+            resolved.selection_kind,
+            ResolvedInputDeviceKind::FallbackToDefault
+        ) {
+            if let Some(configured) = resolved.configured_name.as_deref() {
+                log::warn!(
+                    "Configured input device '{}' not found, falling back to default '{}'",
+                    configured,
+                    resolved.selected_name
+                );
             }
-        } else {
-            host.default_input_device()
-                .ok_or_else(|| AppError::Audio("No default input device found".to_string()))?
-        };
+        }
 
         let config = device
             .default_input_config()
@@ -77,7 +173,6 @@ impl AudioRecorder {
 
         let channels = config.channels();
         let sample_rate = config.sample_rate().0;
-        let actual_name = device.name().ok();
 
         Ok(Self {
             samples: Arc::new(Mutex::new(Vec::new())),
@@ -85,7 +180,7 @@ impl AudioRecorder {
             stream: None,
             channels,
             sample_rate,
-            device_name: actual_name,
+            device_name: Some(resolved.selected_name),
         })
     }
 
@@ -230,5 +325,9 @@ impl AudioRecorder {
 
     pub fn is_recording(&self) -> bool {
         self.is_recording.load(Ordering::SeqCst)
+    }
+
+    pub fn device_name(&self) -> Option<&str> {
+        self.device_name.as_deref()
     }
 }

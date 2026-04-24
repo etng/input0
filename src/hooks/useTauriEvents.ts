@@ -13,7 +13,8 @@ type PipelineState =
   | { done: { transcribed_text: string; text: string } }
   | { error: { message: string } };
 
-interface PipelineWarning {
+export interface PipelineWarning {
+  code: "optimization_skipped" | "no_input_detected";
   message: string;
 }
 
@@ -72,10 +73,10 @@ export function usePipelineEvents() {
   }, [setStatus, setOptimizedText, setError, setAudioLevel, setLastResult, reset]);
 }
 
-export function usePipelineWarnings(onWarning: (message: string) => void) {
+export function usePipelineWarnings(onWarning: (warning: PipelineWarning) => void) {
   useEffect(() => {
     const unlisten = listen<PipelineWarning>("pipeline-warning", (event) => {
-      onWarning(event.payload.message);
+      onWarning(event.payload);
     });
 
     return () => {
@@ -83,4 +84,3 @@ export function usePipelineWarnings(onWarning: (message: string) => void) {
     };
   }, [onWarning]);
 }
-

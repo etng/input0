@@ -10,6 +10,32 @@ mod tests;
 const APP_CONFIG_DIR: &str = "com.input0.app";
 const CONFIG_FILENAME: &str = "config.toml";
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingTriggerMode {
+    HoldToRecord,
+    PressToToggle,
+}
+
+impl Default for RecordingTriggerMode {
+    fn default() -> Self {
+        Self::HoldToRecord
+    }
+}
+
+impl RecordingTriggerMode {
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "hold_to_record" => Ok(Self::HoldToRecord),
+            "press_to_toggle" => Ok(Self::PressToToggle),
+            other => Err(AppError::Config(format!(
+                "Unknown recording trigger mode: '{}'",
+                other
+            ))),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AppConfig {
     pub api_key: String,
@@ -17,6 +43,8 @@ pub struct AppConfig {
     pub model: String,
     pub language: String,
     pub hotkey: String,
+    #[serde(default)]
+    pub recording_trigger_mode: RecordingTriggerMode,
     pub model_path: String,
     #[serde(default = "default_stt_model")]
     pub stt_model: String,
@@ -54,6 +82,7 @@ impl Default for AppConfig {
             model: "gpt-4o-mini".to_string(),
             language: "auto".to_string(),
             hotkey: "Option+Space".to_string(),
+            recording_trigger_mode: RecordingTriggerMode::default(),
             model_path: String::new(),
             stt_model: default_stt_model(),
             text_structuring: true,
@@ -123,6 +152,9 @@ pub(crate) fn update_field_in_dir(
         "model" => config.model = value.to_string(),
         "language" => config.language = value.to_string(),
         "hotkey" => config.hotkey = value.to_string(),
+        "recording_trigger_mode" => {
+            config.recording_trigger_mode = RecordingTriggerMode::parse(value)?;
+        }
         "model_path" => config.model_path = value.to_string(),
         "stt_model" => config.stt_model = value.to_string(),
         "text_structuring" => {

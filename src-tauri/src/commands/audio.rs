@@ -83,6 +83,17 @@ pub fn list_input_devices() -> Vec<crate::audio::capture::AudioDeviceInfo> {
 }
 
 #[command]
+pub fn get_active_input_device() -> Result<crate::audio::capture::ResolvedInputDeviceInfo, AppError> {
+    let config = crate::config::load()?;
+    let configured_name = if config.input_device.trim().is_empty() {
+        None
+    } else {
+        Some(config.input_device.as_str())
+    };
+    crate::audio::capture::get_active_input_device(configured_name)
+}
+
+#[command]
 pub async fn set_input_device(device_name: String) -> Result<(), AppError> {
     crate::config::update_field("input_device", &device_name)?;
     Ok(())

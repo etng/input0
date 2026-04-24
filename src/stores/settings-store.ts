@@ -7,6 +7,15 @@ export interface AudioDeviceInfo {
   is_default: boolean;
 }
 
+export type RecordingTriggerMode = "hold_to_record" | "press_to_toggle";
+
+export interface ActiveInputDeviceInfo {
+  selected_name: string;
+  configured_name: string | null;
+  default_name: string | null;
+  selection_kind: "system_default" | "configured" | "fallback_to_default";
+}
+
 export interface SttModelInfo {
   id: string;
   display_name: string;
@@ -46,6 +55,7 @@ export interface SettingsState {
   model: string;
   language: string;
   hotkey: string;
+  recordingTriggerMode: RecordingTriggerMode;
   modelPath: string;
   isModelLoaded: boolean;
   isSaving: boolean;
@@ -67,6 +77,7 @@ export interface SettingsState {
 
   inputDevice: string;
   inputDevices: AudioDeviceInfo[];
+  activeInputDevice: ActiveInputDeviceInfo | null;
 
   onboardingCompleted: boolean;
 
@@ -77,12 +88,14 @@ export interface SettingsState {
   setModel: (model: string) => void;
   setLanguage: (lang: string) => void;
   setHotkey: (hotkey: string) => void;
+  setRecordingTriggerMode: (mode: RecordingTriggerMode) => void;
   setTextStructuring: (enabled: boolean) => void;
   setUserTags: (tags: string[]) => void;
   setCustomModels: (models: string[]) => Promise<void>;
   setHfEndpoint: (endpoint: string) => void;
   setOnboardingCompleted: (completed: boolean) => void;
   loadInputDevices: () => Promise<void>;
+  loadActiveInputDevice: () => Promise<void>;
   setInputDevice: (deviceName: string) => Promise<void>;
   completeOnboarding: () => Promise<void>;
   loadConfig: () => Promise<void>;
@@ -105,6 +118,7 @@ interface AppConfig {
   model: string;
   language: string;
   hotkey: string;
+  recording_trigger_mode?: RecordingTriggerMode;
   model_path: string;
   text_structuring: boolean;
   user_tags: string[];
@@ -120,6 +134,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   model: "gpt-4o-mini",
   language: "auto",
   hotkey: "Option+Space",
+  recordingTriggerMode: "hold_to_record",
   modelPath: "",
   isModelLoaded: false,
   isSaving: false,
@@ -137,6 +152,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   customModels: [],
   inputDevice: "",
   inputDevices: [],
+  activeInputDevice: null,
   onboardingCompleted: false,
   hfEndpoint: "https://huggingface.co",
   
@@ -145,6 +161,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setModel: (model) => set({ model }),
   setLanguage: (language) => set({ language }),
   setHotkey: (hotkey) => set({ hotkey }),
+  setRecordingTriggerMode: (recordingTriggerMode) => set({ recordingTriggerMode }),
   setTextStructuring: (textStructuring) => set({ textStructuring }),
   setUserTags: (userTags) => set({ userTags }),
   setCustomModels: async (customModels) => {
@@ -182,11 +199,22 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     }
   },
 
+  loadActiveInputDevice: async () => {
+    try {
+      const activeInputDevice = await invoke<ActiveInputDeviceInfo>("get_active_input_device");
+      set({ activeInputDevice });
+    } catch (error) {
+      console.error("Failed to load active input device:", error);
+      set({ activeInputDevice: null });
+    }
+  },
+
   setInputDevice: async (deviceName: string) => {
     const prev = get().inputDevice;
     set({ inputDevice: deviceName });
     try {
       await invoke("set_input_device", { deviceName });
+      await get().loadActiveInputDevice();
     } catch (error) {
       console.error("Failed to set input device:", error);
       set({ inputDevice: prev });
@@ -204,6 +232,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         model: config.model || "gpt-4o-mini",
         language: config.language || "auto",
         hotkey: config.hotkey || "Option+Space",
+        recordingTriggerMode: config.recording_trigger_mode || "hold_to_record",
         modelPath: config.model_path || "",
         textStructuring: config.text_structuring ?? true,
         userTags: config.user_tags ?? [],
@@ -229,6 +258,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         model: state.model,
         language: state.language,
         hotkey: state.hotkey,
+        recording_trigger_mode: state.recordingTriggerMode,
         model_path: state.modelPath,
         text_structuring: state.textStructuring,
         user_tags: state.userTags,
@@ -342,6 +372,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         model: config.model || "gpt-4o-mini",
         language: config.language || "auto",
         hotkey: config.hotkey || "Option+Space",
+        recordingTriggerMode: config.recording_trigger_mode || "hold_to_record",
         modelPath: config.model_path || "",
         textStructuring: config.text_structuring ?? true,
         userTags: config.user_tags ?? [],

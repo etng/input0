@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useLocaleStore } from "../i18n";
 import { useHistoryStore, type HistoryEntry } from "../stores/history-store";
 import { useSettingsStore } from "../stores/settings-store";
+import type { RecordingTriggerMode } from "../stores/settings-store";
 
 interface ExportData {
   version: 1;
@@ -16,6 +17,7 @@ interface ExportData {
     model: string;
     language: string;
     hotkey: string;
+    recording_trigger_mode?: RecordingTriggerMode;
     text_structuring: boolean;
     user_tags: string[];
   };
@@ -39,7 +41,7 @@ export function DataPage({ onToast }: DataPageProps) {
       const vocabulary = await invoke<string[]>("get_vocabulary");
       const {
         apiKey, apiBaseUrl, model, language, hotkey,
-        textStructuring, userTags,
+        recordingTriggerMode, textStructuring, userTags,
       } = useSettingsStore.getState();
 
       const data: ExportData = {
@@ -53,6 +55,7 @@ export function DataPage({ onToast }: DataPageProps) {
           model,
           language,
           hotkey,
+          recording_trigger_mode: recordingTriggerMode,
           text_structuring: textStructuring,
           user_tags: userTags,
         },
@@ -119,6 +122,7 @@ export function DataPage({ onToast }: DataPageProps) {
       settingsStore.setModel(s.model);
       settingsStore.setLanguage(s.language);
       settingsStore.setHotkey(s.hotkey);
+      settingsStore.setRecordingTriggerMode(s.recording_trigger_mode || "hold_to_record");
       settingsStore.setTextStructuring(s.text_structuring);
       settingsStore.setUserTags(s.user_tags);
       await settingsStore.saveConfig();

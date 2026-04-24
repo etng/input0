@@ -29,7 +29,10 @@ Input0 是一个 Tauri v2 桌面应用（macOS），采用双进程架构：
 | 前端 → 后端 | Tauri IPC Commands | 用户操作触发的命令（配置读写、手动控制录音等） |
 | 后端 → 前端 | Tauri Events (`app_handle.emit`) | Pipeline 状态推送，驱动 UI 更新 |
 
-核心事件：`pipeline-state` — 携带 `PipelineEvent { state: PipelineState }` 枚举。
+核心事件：
+- `pipeline-state` — 携带 `PipelineEvent { state: PipelineState }` 枚举
+- `pipeline-warning` — 携带结构化 warning code（如 `optimization_skipped` / `no_input_detected`）
+- `audio-level` — 50ms 级别的实时音量数据，驱动 Overlay 波形与静音预检
 
 ## 后端模块分层
 
@@ -44,7 +47,7 @@ lib.rs (入口)
 │   支持: Cancelled (ESC) / Error (任意阶段)
 │
 ├── audio/ ────────────── 音频采集 + 转换
-│   capture.rs          AudioRecorder (cpal): 系统麦克风 → 原始 PCM
+│   capture.rs          AudioRecorder (cpal): 解析实际输入设备 → 原始 PCM
 │   converter.rs        stereo→mono, resample→16kHz, i16→f32
 │
 ├── stt/ ──────────────── 语音转录 (多后端)
@@ -107,22 +110,27 @@ hooks/
 ### 语音输入完整流程
 
 ```
-用户按住 Option+Space
+用户触发全局快捷键（默认 Option+Space）
+    │
+    ├── `hold_to_record`：Pressed 开始，Released 结束
+    └── `press_to_toggle`：首次 Pressed 开始，再次 Pressed 结束
     │
     ▼
-lib.rs: on_shortcut(Pressed)
+lib.rs: hotkey edge handler
     ├── show_overlay 窗口
     ├── emit PipelineState::Recording
-    └── pipeline.start_recording() ─── 开始录音 (cpal)
+    └── pipeline.start_recording() ─── 解析当前实际输入设备并开始录音 (cpal)
     │
-用户松开 Option+Space
+用户结束录音（松开或再次按下）
     │
     ▼
-lib.rs: on_shortcut(Released)
+lib.rs: hotkey finish handler
     └── pipeline.stop_recording_sync() ─── 停止录音
          │
          ▼
     pipeline::process_audio(recorded_data)
+         │
+         ├── 录音阶段: `audio-level` 持续推送；若长时间无输入则 emit `pipeline-warning`
          │
          ├── converter: stereo→mono, resample→16kHz
          │   emit PipelineState::Transcribing

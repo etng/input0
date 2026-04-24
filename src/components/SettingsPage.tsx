@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useSettingsStore } from "../stores/settings-store";
+import { useSettingsStore, type RecordingTriggerMode } from "../stores/settings-store";
 import { useUpdateStore } from "../stores/update-store";
 import { motion, AnimatePresence } from "framer-motion";
 import { useLocaleStore } from "../i18n";
@@ -142,6 +142,7 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
     model,
     language,
     hotkey,
+    recordingTriggerMode,
     modelPath,
     isModelLoaded,
     isTesting,
@@ -150,6 +151,7 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
     setApiBaseUrl,
     setModel,
     setLanguage,
+    setRecordingTriggerMode,
     saveField,
     testApiConnection,
     sttModels,
@@ -170,13 +172,18 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
     setCustomModels,
     inputDevice,
     inputDevices,
+    activeInputDevice,
     loadInputDevices,
+    loadActiveInputDevice,
     setInputDevice,
     hfEndpoint,
     setHfEndpoint,
   } = useSettingsStore();
 
   const { t } = useLocaleStore();
+  const hotkeyHint = recordingTriggerMode === "press_to_toggle"
+    ? t.settings.hotkeyHintToggle
+    : t.settings.hotkeyHintHold;
   const activeModel = sttModels.find((m) => m.is_active);
   const [showApiKey, setShowApiKey] = useState(false);
   const [isAddingCustomModel, setIsAddingCustomModel] = useState(false);
@@ -219,10 +226,13 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
     invoke<boolean>("check_accessibility_permission").then(setAccessibilityGranted).catch(() => {});
     invoke<string>("check_microphone_permission").then(setMicPermission).catch(() => {});
     loadInputDevices();
+    loadActiveInputDevice();
 
     const recheckPermissions = () => {
       invoke<boolean>("check_accessibility_permission").then(setAccessibilityGranted).catch(() => {});
       invoke<string>("check_microphone_permission").then(setMicPermission).catch(() => {});
+      loadInputDevices();
+      loadActiveInputDevice();
     };
 
     // Use Tauri native window focus event — more reliable than DOM window.focus
@@ -233,11 +243,12 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
     }).then((fn) => { unlistenFn = fn; });
 
     return () => { unlistenFn?.(); };
-  }, [loadInputDevices]);
+  }, [loadInputDevices, loadActiveInputDevice]);
 
   const sectionToTab = (section: string | null | undefined): SettingsTab => {
     if (section === "stt-model") return "models";
     if (section === "hotkey" || section === "language") return "general";
+    if (section === "input-device") return "general";
     if (section === "api-key") return "api";
     if (section === "user-tags") return "general";
     if (section === "update") return "general";
@@ -344,7 +355,7 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
                   <div className="p-4 sm:p-5 flex items-center justify-between">
                     <div>
                       <h3 className="text-sm font-medium text-[var(--theme-on-surface)]">{t.settings.hotkeyLabel}</h3>
-                      <p className="mt-1 text-xs text-[var(--theme-on-surface-variant)]">{t.settings.hotkeyHint}</p>
+                      <p className="mt-1 text-xs text-[var(--theme-on-surface-variant)]">{hotkeyHint}</p>
                     </div>
                     <div className="ml-4 flex-shrink-0 flex items-center gap-2">
                       {isRecordingHotkey ? (
@@ -410,6 +421,34 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
                           </select>
                         </>
                       )}
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-5 flex items-center justify-between">
+                    <div>
+                      <h3 className="text-sm font-medium text-[var(--theme-on-surface)]">{t.settings.recordingTriggerModeLabel}</h3>
+                      <p className="mt-1 text-xs text-[var(--theme-on-surface-variant)]">{t.settings.recordingTriggerModeHint}</p>
+                    </div>
+                    <div className="ml-4 flex-shrink-0">
+                      <select
+                        value={recordingTriggerMode}
+                        onChange={async (e) => {
+                          const newMode = e.target.value as RecordingTriggerMode;
+                          if (newMode === recordingTriggerMode) return;
+                          setRecordingTriggerMode(newMode);
+                          try {
+                            await saveField("recording_trigger_mode", newMode);
+                            onToast(t.settings.settingsSaved, "success");
+                          } catch {
+                            setRecordingTriggerMode(recordingTriggerMode);
+                            onToast(t.settings.settingsSaveFailed, "error");
+                          }
+                        }}
+                        className="rounded-md border border-[var(--theme-outline-variant)] bg-[var(--theme-input-bg)] py-1.5 pl-3 pr-8 text-sm text-[var(--theme-on-surface)] focus:border-[var(--theme-input-focus-border)] focus:ring-2 focus:ring-[var(--theme-input-focus-border)] outline-none transition-shadow"
+                      >
+                        <option value="hold_to_record" className="bg-[var(--theme-surface)] text-[var(--theme-on-surface)]">{t.settings.recordingTriggerModeHold}</option>
+                        <option value="press_to_toggle" className="bg-[var(--theme-surface)] text-[var(--theme-on-surface)]">{t.settings.recordingTriggerModeToggle}</option>
+                      </select>
                     </div>
                   </div>
 
@@ -545,7 +584,7 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
                     </div>
                   </div>
 
-                  <div className="p-4 sm:p-5">
+                  <div id="section-input-device" className="p-4 sm:p-5">
                     <label htmlFor="inputDevice" className="block text-sm font-medium text-[var(--theme-on-surface)] mb-1">
                       {t.settings.inputDeviceLabel}
                     </label>
@@ -572,6 +611,23 @@ export function SettingsPage({ onToast, scrollToSection, onScrollComplete }: Set
                     <p className="mt-2 text-xs text-[var(--theme-on-surface-variant)]">
                       {t.settings.inputDeviceHint}
                     </p>
+                    {activeInputDevice && (
+                      <div className={`mt-3 rounded-lg border p-3 ${activeInputDevice.selection_kind === "fallback_to_default" ? "bg-[var(--theme-reco-bg)] border-[var(--theme-reco-border)]" : "bg-[var(--theme-surface)] border-[var(--theme-outline-variant)]"}`}>
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--theme-on-surface-variant)]">
+                          {t.settings.inputDeviceActiveLabel}
+                        </p>
+                        <p className="mt-1 text-sm font-medium text-[var(--theme-on-surface)]">
+                          {activeInputDevice.selected_name}
+                        </p>
+                        <p className="mt-1 text-xs text-[var(--theme-on-surface-variant)]">
+                          {activeInputDevice.selection_kind === "fallback_to_default"
+                            ? t.settings.inputDeviceResolvedFallback(activeInputDevice.configured_name || "")
+                            : activeInputDevice.selection_kind === "configured"
+                              ? t.settings.inputDeviceResolvedSelected
+                              : t.settings.inputDeviceResolvedSystemDefault}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               </section>

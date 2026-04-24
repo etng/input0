@@ -41,6 +41,7 @@ pub enum AppError {
     Llm(String),
     Input(String),
     Io(#[from] std::io::Error),
+    Vocabulary(String),
 }
 ```
 

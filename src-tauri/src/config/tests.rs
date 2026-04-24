@@ -16,6 +16,10 @@ mod tests {
         assert_eq!(config.model, "gpt-4o-mini");
         assert_eq!(config.language, "auto");
         assert_eq!(config.hotkey, "Option+Space");
+        assert_eq!(
+            config.recording_trigger_mode,
+            RecordingTriggerMode::HoldToRecord
+        );
         assert_eq!(config.model_path, "");
         assert_eq!(config.stt_model, "whisper-base");
         assert_eq!(config.text_structuring, true);
@@ -54,6 +58,7 @@ api_base_url = "https://custom.api.com/v1"
 model = "gpt-4o-mini"
 language = "zh"
 hotkey = "Ctrl+Space"
+recording_trigger_mode = "press_to_toggle"
 model_path = "/path/to/model"
 "#;
         fs::write(tmp.path().join("config.toml"), content).unwrap();
@@ -63,6 +68,10 @@ model_path = "/path/to/model"
         assert_eq!(config.model, "gpt-4o-mini");
         assert_eq!(config.language, "zh");
         assert_eq!(config.hotkey, "Ctrl+Space");
+        assert_eq!(
+            config.recording_trigger_mode,
+            RecordingTriggerMode::PressToToggle
+        );
         assert_eq!(config.model_path, "/path/to/model");
     }
 
@@ -199,6 +208,7 @@ another_unknown = 42
             model: "gpt-4".to_string(),
             language: "ja".to_string(),
             hotkey: "Cmd+Shift+Space".to_string(),
+            recording_trigger_mode: RecordingTriggerMode::PressToToggle,
             model_path: "/models/whisper.bin".to_string(),
             stt_model: default_stt_model(),
             text_structuring: false,
@@ -215,6 +225,10 @@ another_unknown = 42
         assert_eq!(loaded.model, "gpt-4");
         assert_eq!(loaded.language, "ja");
         assert_eq!(loaded.hotkey, "Cmd+Shift+Space");
+        assert_eq!(
+            loaded.recording_trigger_mode,
+            RecordingTriggerMode::PressToToggle
+        );
         assert_eq!(loaded.model_path, "/models/whisper.bin");
     }
 
@@ -259,6 +273,22 @@ another_unknown = 42
     }
 
     #[test]
+    fn test_update_recording_trigger_mode() {
+        let tmp = TempDir::new().unwrap();
+        save_to_dir(&AppConfig::default(), tmp.path()).expect("Initial save");
+        let updated = update_field_in_dir(
+            "recording_trigger_mode",
+            "press_to_toggle",
+            tmp.path(),
+        )
+        .expect("Update recording_trigger_mode");
+        assert_eq!(
+            updated.recording_trigger_mode,
+            RecordingTriggerMode::PressToToggle
+        );
+    }
+
+    #[test]
     fn test_update_model_path() {
         let tmp = TempDir::new().unwrap();
         save_to_dir(&AppConfig::default(), tmp.path()).expect("Initial save");
@@ -284,6 +314,7 @@ another_unknown = 42
             model: "gpt-4o".to_string(),
             language: "zh".to_string(),
             hotkey: "Fn".to_string(),
+            recording_trigger_mode: RecordingTriggerMode::HoldToRecord,
             model_path: "/original/model".to_string(),
             stt_model: default_stt_model(),
             text_structuring: false,
@@ -303,6 +334,10 @@ another_unknown = 42
         assert_eq!(updated.api_base_url, "https://original.com");
         assert_eq!(updated.model, "gpt-4o");
         assert_eq!(updated.hotkey, "Fn");
+        assert_eq!(
+            updated.recording_trigger_mode,
+            RecordingTriggerMode::HoldToRecord
+        );
         assert_eq!(updated.model_path, "/original/model");
     }
 
@@ -319,6 +354,7 @@ another_unknown = 42
             model: "gpt-4o-mini".to_string(),
             language: "ko".to_string(),
             hotkey: "F1".to_string(),
+            recording_trigger_mode: RecordingTriggerMode::PressToToggle,
             model_path: "/roundtrip/model.bin".to_string(),
             stt_model: default_stt_model(),
             text_structuring: false,
@@ -371,6 +407,7 @@ another_unknown = 42
             model: "gpt-4o-mini".to_string(),
             language: "中文".to_string(),
             hotkey: "Option+Space".to_string(),
+            recording_trigger_mode: RecordingTriggerMode::HoldToRecord,
             model_path: "/路径/模型.bin".to_string(),
             stt_model: default_stt_model(),
             text_structuring: false,
@@ -396,6 +433,7 @@ another_unknown = 42
             model: String::new(),
             language: String::new(),
             hotkey: String::new(),
+            recording_trigger_mode: RecordingTriggerMode::HoldToRecord,
             model_path: String::new(),
             stt_model: String::new(),
             text_structuring: false,
@@ -425,6 +463,7 @@ another_unknown = 42
             model: "gpt-4o-mini".to_string(),
             language: "auto".to_string(),
             hotkey: "Option+Space".to_string(),
+            recording_trigger_mode: RecordingTriggerMode::PressToToggle,
             model_path: long_string.clone(),
             stt_model: default_stt_model(),
             text_structuring: false,
@@ -513,6 +552,10 @@ text_structuring = true
         assert!(
             config.user_tags.is_empty(),
             "user_tags should default to empty vec"
+        );
+        assert_eq!(
+            config.recording_trigger_mode,
+            RecordingTriggerMode::HoldToRecord
         );
     }
 

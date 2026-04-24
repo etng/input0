@@ -1,6 +1,6 @@
 # Input0
 
-macOS 语音输入工具 — 按住快捷键录音，松开后本地 STT 转文字 → LLM 优化 → 自动粘贴到当前输入框。
+macOS 语音输入工具 — 通过全局快捷键录音（支持按住录音或点按切换）→ 本地 STT 转文字 → LLM 优化 → 自动粘贴到当前输入框。
 
 ## Quick Start
 
@@ -61,7 +61,7 @@ src-tauri/src/                # Rust 后端
 ├── config/                   # TOML 配置文件读写
 ├── vocabulary.rs             # 词汇库存储（JSON 持久化、去重、原子写入）
 └── commands/                 # Tauri IPC 命令（每个模块一个文件）
-    ├── audio.rs              # start/stop/toggle/cancel_pipeline
+    ├── audio.rs              # start/stop/toggle/cancel_pipeline + 输入设备查询
     ├── config.rs             # get/save/update_config_field
     ├── whisper.rs            # transcribe/init/is_loaded
     ├── llm.rs                # optimize_text/test_api_connection
@@ -113,8 +113,8 @@ docs/                         # 设计文档与需求记录
 
 | 文档 | 用途 | 最后校验 |
 |------|------|----------|
-| [docs/architecture.md](docs/architecture.md) | 系统架构、模块关系、数据流、分层设计 | 2026-04-03 |
-| [docs/conventions.md](docs/conventions.md) | 编码规范、命名约定、模式参考 | 2026-04-03 |
+| [docs/architecture.md](docs/architecture.md) | 系统架构、模块关系、数据流、分层设计 | 2026-04-18 |
+| [docs/conventions.md](docs/conventions.md) | 编码规范、命名约定、模式参考 | 2026-04-17 |
 | [docs/init-prd.md](docs/init-prd.md) | 项目初始需求文档（PRD） | 2026-03-29 |
 | [docs/feature-scaffold.md](docs/feature-scaffold.md) | Tauri v2 + React + TS 脚手架搭建记录 | 2026-03-29 |
 | [docs/feature-audio-converter.md](docs/feature-audio-converter.md) | 音频转换模块（TDD 实现） | 2026-03-29 |
@@ -133,6 +133,8 @@ docs/                         # 设计文档与需求记录
 | [docs/feature-active-app-context.md](docs/feature-active-app-context.md) | 活跃应用名称作为 LLM 轻量级领域信号 | 2026-04-06 |
 | [docs/feature-user-tags.md](docs/feature-user-tags.md) | 用户偏好标签：职业/领域/工作空间标签注入 LLM system prompt | 2026-04-06 |
 | [docs/feature-auto-update.md](docs/feature-auto-update.md) | 应用内自动更新：tauri-plugin-updater + UI 通知 | 2026-04-06 |
+| [docs/feature-input-device-awareness.md](docs/feature-input-device-awareness.md) | 输入设备感知与静音预检：真实录音设备提示 + 无输入提醒/拦截 | 2026-04-17 |
+| [docs/feature-recording-trigger-mode.md](docs/feature-recording-trigger-mode.md) | 录音触发模式：按住录音 / 点按切换双模式 | 2026-04-18 |
 
 > 新需求 → 新建 `docs/feature-xxx.md` → 更新此表（含最后校验日期）。
 

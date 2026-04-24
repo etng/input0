@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager};
 use serde::Serialize;
 use crate::audio::capture::AudioRecorder;
@@ -29,6 +30,33 @@ pub fn hide_overlay_if_current(app: &AppHandle, gen: &OverlayGeneration, expecte
     }
     crate::commands::window::hide_overlay_async(app);
     true
+}
+
+const AUDIO_LEVEL_TICK_MS: u64 = 50;
+const NO_INPUT_WARNING_AFTER_MS: u64 = 700;
+const NO_INPUT_ABORT_AFTER_MS: u64 = 1200;
+const INPUT_ACTIVITY_RMS_THRESHOLD: f32 = 0.0015;
+
+fn has_meaningful_input(rms: f32) -> bool {
+    rms >= INPUT_ACTIVITY_RMS_THRESHOLD
+}
+
+fn should_emit_no_input_warning(elapsed_ms: u64, detected_input: bool, warning_sent: bool) -> bool {
+    !detected_input && !warning_sent && elapsed_ms >= NO_INPUT_WARNING_AFTER_MS
+}
+
+fn should_abort_for_missing_input(duration_ms: u64, detected_input: bool) -> bool {
+    !detected_input && duration_ms >= NO_INPUT_ABORT_AFTER_MS
+}
+
+fn build_no_input_message(device_name: Option<&str>) -> String {
+    match device_name {
+        Some(name) if !name.is_empty() => format!(
+            "No microphone input detected from '{}'. Check the current input device and move closer to the microphone.",
+            name
+        ),
+        _ => "No microphone input detected. Check the current input device and move closer to the microphone.".to_string(),
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,7 +101,15 @@ pub struct PipelineEvent {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineWarningCode {
+    OptimizationSkipped,
+    NoInputDetected,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct PipelineWarning {
+    pub code: PipelineWarningCode,
     pub message: String,
 }
 
@@ -88,6 +124,9 @@ pub struct Pipeline {
     active: Arc<AtomicBool>,
     level_task: Option<tauri::async_runtime::JoinHandle<()>>,
     source_app: Option<String>,
+    recording_started_at: Option<Instant>,
+    detected_input: Arc<AtomicBool>,
+    no_input_warning_sent: Arc<AtomicBool>,
 }
 
 unsafe impl Send for Pipeline {}
@@ -108,7 +147,16 @@ pub struct RecordedAudio {
 
 impl Pipeline {
     pub fn new(active: PipelineActive) -> Self {
-        Self { recorder: None, cancel_token: CancellationToken::new(), active, level_task: None, source_app: None }
+        Self {
+            recorder: None,
+            cancel_token: CancellationToken::new(),
+            active,
+            level_task: None,
+            source_app: None,
+            recording_started_at: None,
+            detected_input: Arc::new(AtomicBool::new(false)),
+            no_input_warning_sent: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     pub fn cancel_token(&self) -> CancellationToken {
@@ -122,6 +170,9 @@ impl Pipeline {
     pub fn cancel(&mut self, app: &AppHandle) {
         self.active.store(false, Ordering::SeqCst);
         self.cancel_token.cancel();
+        self.recording_started_at = None;
+        self.detected_input.store(false, Ordering::SeqCst);
+        self.no_input_warning_sent.store(false, Ordering::SeqCst);
 
         if let Some(handle) = self.level_task.take() {
             handle.abort();
@@ -169,21 +220,28 @@ impl Pipeline {
         let mut recorder = AudioRecorder::new(device_name.as_deref())?;
         recorder.start()?;
         let samples_ref = recorder.samples_ref();
+        let recorder_device_name = recorder.device_name().map(|name| name.to_string());
         self.recorder = Some(recorder);
         self.active.store(true, Ordering::SeqCst);
+        self.detected_input.store(false, Ordering::SeqCst);
+        self.no_input_warning_sent.store(false, Ordering::SeqCst);
+        let started_at = Instant::now();
+        self.recording_started_at = Some(started_at);
 
         let app_clone = app.clone();
         let cancel_clone = self.cancel_token.clone();
+        let detected_input = Arc::clone(&self.detected_input);
+        let warning_sent = Arc::clone(&self.no_input_warning_sent);
         self.level_task = Some(tauri::async_runtime::spawn(async move {
             use tokio::time::{interval, Duration};
-            let mut ticker = interval(Duration::from_millis(50));
+            let mut ticker = interval(Duration::from_millis(AUDIO_LEVEL_TICK_MS));
             let mut prev_len: usize = 0;
             loop {
                 ticker.tick().await;
                 if cancel_clone.is_cancelled() {
                     break;
                 }
-                let level = {
+                let (level, rms) = {
                     let guard = match samples_ref.lock() {
                         Ok(g) => g,
                         Err(_) => break,
@@ -194,15 +252,38 @@ impl Pipeline {
                     let window = &guard[start..];
                     if window.is_empty() || len == prev_len {
                         prev_len = len;
-                        0.0_f32
+                        (0.0_f32, 0.0_f32)
                     } else {
                         prev_len = len;
                         let sum_sq: f32 = window.iter().map(|s| s * s).sum();
                         let rms = (sum_sq / window.len() as f32).sqrt();
                         // Scale RMS to 0..1 range (typical speech RMS ~0.02-0.15)
-                        (rms * 14.0).min(1.0)
+                        ((rms * 14.0).min(1.0), rms)
                     }
                 };
+
+                if has_meaningful_input(rms) {
+                    detected_input.store(true, Ordering::SeqCst);
+                }
+
+                let elapsed_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+                if should_emit_no_input_warning(
+                    elapsed_ms,
+                    detected_input.load(Ordering::SeqCst),
+                    warning_sent.load(Ordering::SeqCst),
+                ) && warning_sent
+                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+                {
+                    let _ = app_clone.emit(
+                        "pipeline-warning",
+                        PipelineWarning {
+                            code: PipelineWarningCode::NoInputDetected,
+                            message: build_no_input_message(recorder_device_name.as_deref()),
+                        },
+                    );
+                }
+
                 let _ = app_clone.emit("audio-level", AudioLevelEvent { level });
             }
         }));
@@ -228,10 +309,21 @@ impl Pipeline {
             .take()
             .ok_or_else(|| AppError::Audio("Not recording".to_string()))?;
 
+        let duration_ms = self
+            .recording_started_at
+            .take()
+            .map(|started_at| started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
+            .unwrap_or(0);
+        let detected_input = self.detected_input.swap(false, Ordering::SeqCst);
+        self.no_input_warning_sent.store(false, Ordering::SeqCst);
         let channels = recorder.channels;
         let sample_rate = recorder.sample_rate;
         let samples = recorder.stop()?;
         let source_app = self.source_app.take();
+
+        if should_abort_for_missing_input(duration_ms, detected_input) {
+            return Err(AppError::Audio(build_no_input_message(recorder.device_name())));
+        }
 
         Ok(RecordedAudio { samples, channels, sample_rate, source_app })
     }
@@ -342,6 +434,7 @@ pub async fn process_audio(recorded: RecordedAudio, app: AppHandle, cancel: Canc
                 let _ = app.emit(
                     "pipeline-warning",
                     PipelineWarning {
+                        code: PipelineWarningCode::OptimizationSkipped,
                         message: format!("Text optimization failed: {}. Using original transcription.", e),
                     },
                 );
@@ -401,4 +494,70 @@ pub type ManagedPipeline = Arc<Mutex<Pipeline>>;
 
 pub fn new_managed(active: PipelineActive) -> ManagedPipeline {
     Arc::new(Mutex::new(Pipeline::new(active)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        INPUT_ACTIVITY_RMS_THRESHOLD,
+        NO_INPUT_ABORT_AFTER_MS,
+        NO_INPUT_WARNING_AFTER_MS,
+        build_no_input_message,
+        has_meaningful_input,
+        should_abort_for_missing_input,
+        should_emit_no_input_warning,
+    };
+
+    #[test]
+    fn test_has_meaningful_input_uses_rms_threshold() {
+        assert!(!has_meaningful_input(INPUT_ACTIVITY_RMS_THRESHOLD * 0.5));
+        assert!(has_meaningful_input(INPUT_ACTIVITY_RMS_THRESHOLD));
+    }
+
+    #[test]
+    fn test_should_emit_no_input_warning_after_threshold_once() {
+        assert!(!should_emit_no_input_warning(
+            NO_INPUT_WARNING_AFTER_MS - 1,
+            false,
+            false
+        ));
+        assert!(should_emit_no_input_warning(
+            NO_INPUT_WARNING_AFTER_MS,
+            false,
+            false
+        ));
+        assert!(!should_emit_no_input_warning(
+            NO_INPUT_WARNING_AFTER_MS,
+            true,
+            false
+        ));
+        assert!(!should_emit_no_input_warning(
+            NO_INPUT_WARNING_AFTER_MS,
+            false,
+            true
+        ));
+    }
+
+    #[test]
+    fn test_should_abort_for_missing_input_requires_long_silence() {
+        assert!(!should_abort_for_missing_input(
+            NO_INPUT_ABORT_AFTER_MS - 1,
+            false
+        ));
+        assert!(should_abort_for_missing_input(
+            NO_INPUT_ABORT_AFTER_MS,
+            false
+        ));
+        assert!(!should_abort_for_missing_input(
+            NO_INPUT_ABORT_AFTER_MS,
+            true
+        ));
+    }
+
+    #[test]
+    fn test_build_no_input_message_mentions_device_name() {
+        let message = build_no_input_message(Some("MacBook Pro麦克风"));
+        assert!(message.contains("MacBook Pro麦克风"));
+        assert!(message.contains("No microphone input detected"));
+    }
 }

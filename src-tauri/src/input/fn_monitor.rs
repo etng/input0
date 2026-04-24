@@ -3,9 +3,10 @@
 //! The `tauri-plugin-global-shortcut` plugin (and its underlying
 //! `global-hotkey` crate) cannot register the Fn key as a shortcut because
 //! macOS reports Fn as a modifier flag change rather than as a regular key
-//! press. To support "hold Fn to dictate", we install an `NSEvent` monitor
-//! for `flagsChanged` events and dispatch press/release edges of the
-//! `NSEventModifierFlagFunction` bit to our pipeline trigger handlers.
+//! press. To support Fn as a configurable speech-input trigger, we install an
+//! `NSEvent` monitor for `flagsChanged` events and dispatch press/release
+//! edges of the `NSEventModifierFlagFunction` bit to our pipeline trigger
+//! handlers.
 //!
 //! Global and local monitors are used in tandem so the key is detected both
 //! when our app is focused and when it is in the background.

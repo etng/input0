@@ -32,6 +32,7 @@ use crate::stt::{SharedTranscriber, whisper_backend::WhisperBackend, sensevoice_
 /// route press/release events to the appropriate backend (global shortcut
 /// plugin vs. native Fn monitor).
 pub type CurrentShortcut = Arc<Mutex<String>>;
+pub type CurrentRecordingTriggerMode = Arc<Mutex<config::RecordingTriggerMode>>;
 
 /// Whether the global Escape shortcut is currently registered. Used to
 /// make register/unregister idempotent and to keep ESC only captured while
@@ -55,6 +56,14 @@ pub fn new_pipeline_error_pending() -> PipelineErrorPending {
 /// Returns true if the given raw hotkey string designates the macOS Fn key.
 pub fn is_fn_hotkey(raw: &str) -> bool {
     raw.trim().eq_ignore_ascii_case("Fn")
+}
+
+fn get_recording_trigger_mode(app: &tauri::AppHandle) -> config::RecordingTriggerMode {
+    app.state::<CurrentRecordingTriggerMode>()
+        .inner()
+        .lock()
+        .map(|mode| *mode)
+        .unwrap_or_default()
 }
 
 /// Handle the "pressed" edge of the activation hotkey. Invoked from both the
@@ -243,6 +252,17 @@ pub fn trigger_pipeline_released(app: &tauri::AppHandle) {
     }
 }
 
+pub fn trigger_pipeline_toggle(app: &tauri::AppHandle) {
+    let pipeline_active = app.state::<pipeline::PipelineActive>().inner().clone();
+    let error_pending = app.state::<PipelineErrorPending>().0.clone();
+
+    if error_pending.load(Ordering::SeqCst) || pipeline_active.load(Ordering::SeqCst) {
+        trigger_pipeline_released(app);
+    } else {
+        trigger_pipeline_pressed(app);
+    }
+}
+
 /// Register the global Escape shortcut used to cancel the active pipeline
 /// and hide the overlay. This must only be called while the overlay is
 /// visible — otherwise ESC gets captured from every other app on the system.
@@ -331,10 +351,19 @@ pub fn register_pipeline_shortcut(
         {
             let app_for_cb = app.clone();
             return crate::input::fn_monitor::start(move |pressed| {
-                if pressed {
-                    trigger_pipeline_pressed(&app_for_cb);
-                } else {
-                    trigger_pipeline_released(&app_for_cb);
+                match get_recording_trigger_mode(&app_for_cb) {
+                    config::RecordingTriggerMode::HoldToRecord => {
+                        if pressed {
+                            trigger_pipeline_pressed(&app_for_cb);
+                        } else {
+                            trigger_pipeline_released(&app_for_cb);
+                        }
+                    }
+                    config::RecordingTriggerMode::PressToToggle => {
+                        if pressed {
+                            trigger_pipeline_toggle(&app_for_cb);
+                        }
+                    }
                 }
             })
             .map_err(|e| errors::AppError::Input(format!("Failed to start Fn monitor: {}", e)));
@@ -351,9 +380,16 @@ pub fn register_pipeline_shortcut(
 
     app.global_shortcut()
         .on_shortcut(tauri_shortcut.as_str(), move |app_handle, _shortcut, event| {
-            match event.state {
-                ShortcutState::Pressed => trigger_pipeline_pressed(app_handle),
-                ShortcutState::Released => trigger_pipeline_released(app_handle),
+            match get_recording_trigger_mode(app_handle) {
+                config::RecordingTriggerMode::HoldToRecord => match event.state {
+                    ShortcutState::Pressed => trigger_pipeline_pressed(app_handle),
+                    ShortcutState::Released => trigger_pipeline_released(app_handle),
+                },
+                config::RecordingTriggerMode::PressToToggle => {
+                    if event.state == ShortcutState::Pressed {
+                        trigger_pipeline_toggle(app_handle);
+                    }
+                }
             }
         })
         .map_err(|e| {
@@ -665,6 +701,9 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             app.manage(Arc::new(Mutex::new(raw_hotkey.clone())) as CurrentShortcut);
+            app.manage(
+                Arc::new(Mutex::new(config.recording_trigger_mode)) as CurrentRecordingTriggerMode
+            );
 
             if let Err(e) = register_pipeline_shortcut(&app_handle, &raw_hotkey) {
                 log::error!("Failed to register activation hotkey '{}': {}", raw_hotkey, e);
@@ -723,6 +762,7 @@ pub fn run() {
             commands::input::request_microphone_permission,
             commands::input::open_microphone_settings,
             commands::audio::list_input_devices,
+            commands::audio::get_active_input_device,
             commands::audio::set_input_device,
             commands::audio::start_recording,
             commands::audio::stop_recording,

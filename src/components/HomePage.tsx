@@ -13,7 +13,16 @@ interface HomePageProps {
 }
 
 export function HomePage({ onNavigateToSettings, onToast }: HomePageProps) {
-  const { isModelLoaded, sttModels, language, hotkey, modelRecommendation, onboardingCompleted } = useSettingsStore();
+  const {
+    isModelLoaded,
+    sttModels,
+    language,
+    hotkey,
+    recordingTriggerMode,
+    modelRecommendation,
+    onboardingCompleted,
+    activeInputDevice,
+  } = useSettingsStore();
   const { lastOptimizedText, clearLastResult } = useRecordingStore();
   const { validateAndAdd, loadVocabulary } = useVocabularyStore();
   const { t, locale } = useLocaleStore();
@@ -88,6 +97,23 @@ export function HomePage({ onNavigateToSettings, onToast }: HomePageProps) {
     de: "Deutsch",
   };
 
+  const microphoneHint = activeInputDevice
+    ? activeInputDevice.selection_kind === "fallback_to_default"
+      ? t.settings.inputDeviceResolvedFallback(activeInputDevice.configured_name || "")
+      : activeInputDevice.selection_kind === "configured"
+        ? t.settings.inputDeviceResolvedSelected
+        : t.settings.inputDeviceResolvedSystemDefault
+    : t.settings.inputDeviceUnavailable;
+  const usageStep1Prefix = recordingTriggerMode === "press_to_toggle"
+    ? t.home.usageStep1TogglePrefix
+    : t.home.usageStep1HoldPrefix;
+  const usageStep1Suffix = recordingTriggerMode === "press_to_toggle"
+    ? t.home.usageStep1ToggleSuffix
+    : t.home.usageStep1HoldSuffix;
+  const usageStep2 = recordingTriggerMode === "press_to_toggle"
+    ? t.home.usageStep2Toggle
+    : t.home.usageStep2Hold;
+
   return (
     <div className="space-y-6">
       <motion.div
@@ -128,6 +154,36 @@ export function HomePage({ onNavigateToSettings, onToast }: HomePageProps) {
               </h3>
               <p className="text-xs text-[var(--theme-on-surface-variant)] mt-0.5">
                 {isModelLoaded ? t.home.modelLoaded : t.home.modelNotLoaded}
+              </p>
+            </div>
+          </div>
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4 text-[var(--theme-outline)]">
+            <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+          </svg>
+        </div>
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, delay: 0.07 }}
+        className={`rounded-xl border p-5 cursor-pointer ${activeInputDevice?.selection_kind === "fallback_to_default" ? "bg-[var(--theme-reco-bg)] border-[var(--theme-reco-border)]" : "bg-[var(--theme-surface-container-lowest)] border-[var(--theme-outline-variant)]"}`}
+        onClick={() => onNavigateToSettings("input-device")}
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="relative flex h-3 w-3">
+              <span className={`relative inline-flex rounded-full h-3 w-3 ${activeInputDevice?.selection_kind === "fallback_to_default" ? "bg-amber-400" : "bg-[var(--theme-status-dot-loaded)]"}`}></span>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--theme-on-surface-variant)]">
+                {t.settings.inputDeviceLabel}
+              </p>
+              <h3 className="text-sm font-medium text-[var(--theme-on-surface)]">
+                {activeInputDevice?.selected_name || t.settings.inputDeviceUnavailable}
+              </h3>
+              <p className="text-xs text-[var(--theme-on-surface-variant)] mt-0.5">
+                {microphoneHint}
               </p>
             </div>
           </div>
@@ -296,11 +352,11 @@ export function HomePage({ onNavigateToSettings, onToast }: HomePageProps) {
           <div className="space-y-2.5">
             <div className="flex items-start gap-3">
               <span className="flex-shrink-0 w-5 h-5 rounded-full bg-[var(--theme-tag-bg)] border border-[var(--theme-tag-border)] flex items-center justify-center text-[10px] font-semibold text-[var(--theme-on-surface-variant)]">1</span>
-              <p className="text-sm text-[var(--theme-on-surface-variant)]">{t.home.usageStep1Prefix}<kbd className="px-1.5 py-0.5 rounded border border-[var(--theme-kbd-border)] bg-[var(--theme-kbd-bg)] text-xs font-medium text-[var(--theme-kbd-text)]">{hotkey || "Option+Space"}</kbd>{t.home.usageStep1Suffix}</p>
+              <p className="text-sm text-[var(--theme-on-surface-variant)]">{usageStep1Prefix}<kbd className="px-1.5 py-0.5 rounded border border-[var(--theme-kbd-border)] bg-[var(--theme-kbd-bg)] text-xs font-medium text-[var(--theme-kbd-text)]">{hotkey || "Option+Space"}</kbd>{usageStep1Suffix}</p>
             </div>
             <div className="flex items-start gap-3">
               <span className="flex-shrink-0 w-5 h-5 rounded-full bg-[var(--theme-tag-bg)] border border-[var(--theme-tag-border)] flex items-center justify-center text-[10px] font-semibold text-[var(--theme-on-surface-variant)]">2</span>
-              <p className="text-sm text-[var(--theme-on-surface-variant)]">{t.home.usageStep2}</p>
+              <p className="text-sm text-[var(--theme-on-surface-variant)]">{usageStep2}</p>
             </div>
             <div className="flex items-start gap-3">
               <span className="flex-shrink-0 w-5 h-5 rounded-full bg-[var(--theme-tag-bg)] border border-[var(--theme-tag-border)] flex items-center justify-center text-[10px] font-semibold text-[var(--theme-on-surface-variant)]">3</span>

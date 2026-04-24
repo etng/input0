@@ -1,5 +1,9 @@
 #[cfg(test)]
 mod tests {
+    use crate::audio::capture::{
+        ResolvedInputDeviceKind,
+        resolve_input_device_selection,
+    };
     use crate::audio::converter::*;
 
     // =====================
@@ -362,5 +366,74 @@ mod tests {
             !recorder.is_recording(),
             "Recorder should not be recording initially"
         );
+    }
+
+    #[test]
+    fn test_resolve_input_device_selection_uses_configured_device() {
+        let available = vec![
+            "MacBook Pro麦克风".to_string(),
+            "外置麦克风".to_string(),
+        ];
+
+        let resolved = resolve_input_device_selection(
+            Some("MacBook Pro麦克风"),
+            &available,
+            Some("外置麦克风"),
+        )
+        .expect("configured device should resolve");
+
+        assert_eq!(resolved.selected_name, "MacBook Pro麦克风");
+        assert_eq!(resolved.selection_kind, ResolvedInputDeviceKind::Configured);
+    }
+
+    #[test]
+    fn test_resolve_input_device_selection_uses_system_default_when_unset() {
+        let available = vec![
+            "MacBook Pro麦克风".to_string(),
+            "外置麦克风".to_string(),
+        ];
+
+        let resolved = resolve_input_device_selection(None, &available, Some("外置麦克风"))
+            .expect("system default should resolve");
+
+        assert_eq!(resolved.selected_name, "外置麦克风");
+        assert_eq!(
+            resolved.selection_kind,
+            ResolvedInputDeviceKind::SystemDefault
+        );
+    }
+
+    #[test]
+    fn test_resolve_input_device_selection_falls_back_to_default() {
+        let available = vec![
+            "MacBook Pro麦克风".to_string(),
+            "外置麦克风".to_string(),
+        ];
+
+        let resolved = resolve_input_device_selection(
+            Some("AirPods Pro"),
+            &available,
+            Some("MacBook Pro麦克风"),
+        )
+        .expect("missing configured device should fall back");
+
+        assert_eq!(resolved.selected_name, "MacBook Pro麦克风");
+        assert_eq!(
+            resolved.configured_name.as_deref(),
+            Some("AirPods Pro")
+        );
+        assert_eq!(
+            resolved.selection_kind,
+            ResolvedInputDeviceKind::FallbackToDefault
+        );
+    }
+
+    #[test]
+    fn test_resolve_input_device_selection_requires_default_when_unset() {
+        let available = vec!["MacBook Pro麦克风".to_string()];
+
+        let result = resolve_input_device_selection(None, &available, None);
+
+        assert!(result.is_err(), "missing default device should return an error");
     }
 }

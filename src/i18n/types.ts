@@ -24,9 +24,12 @@ export interface Translations {
     hotkey: string;
     language: string;
     usageTitle: string;
-    usageStep1Prefix: string;
-    usageStep1Suffix: string;
-    usageStep2: string;
+    usageStep1HoldPrefix: string;
+    usageStep1HoldSuffix: string;
+    usageStep1TogglePrefix: string;
+    usageStep1ToggleSuffix: string;
+    usageStep2Hold: string;
+    usageStep2Toggle: string;
     usageStep3: string;
     lastResult: string;
     lastResultHint: string;
@@ -94,6 +97,8 @@ export interface Translations {
     autoDetect: string;
     hotkeyLabel: string;
     hotkeyHint: string;
+    hotkeyHintHold: string;
+    hotkeyHintToggle: string;
     hotkeyChange: string;
     hotkeyRecording: string;
     hotkeyChangeFailed: string;
@@ -101,6 +106,10 @@ export interface Translations {
     hotkeyPresetOptionSpace: string;
     hotkeyPresetFn: string;
     hotkeyPresetCustom: string;
+    recordingTriggerModeLabel: string;
+    recordingTriggerModeHint: string;
+    recordingTriggerModeHold: string;
+    recordingTriggerModeToggle: string;
     textStructuringLabel: string;
     textStructuringHint: string;
     sttModelTitle: string;
@@ -156,6 +165,11 @@ export interface Translations {
     inputDeviceLabel: string;
     inputDeviceHint: string;
     inputDeviceDefault: string;
+    inputDeviceActiveLabel: string;
+    inputDeviceUnavailable: string;
+    inputDeviceResolvedSystemDefault: string;
+    inputDeviceResolvedSelected: string;
+    inputDeviceResolvedFallback: (deviceName: string) => string;
     hfEndpointLabel: string;
     hfEndpointHint: string;
     hfEndpointPlaceholder: string;
@@ -227,6 +241,7 @@ export interface Translations {
     cancelled: string;
     genericError: string;
     optimizationSkipped: string;
+    noInputDetected: string;
   };
 
   // Common

@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useRecordingStore } from "../stores/recording-store";
-import { usePipelineEvents, usePipelineWarnings } from "../hooks/useTauriEvents";
+import { usePipelineEvents, usePipelineWarnings, type PipelineWarning } from "../hooks/useTauriEvents";
 import { WaveformAnimation } from "../components/WaveformAnimation";
 import { SweepingLight } from "../components/ProcessingIndicator";
 import { motion, AnimatePresence } from "framer-motion";
@@ -25,6 +25,9 @@ function classifyError(raw: string, t: ReturnType<typeof useLocaleStore.getState
   }
   if (lower.includes("transcription failed") || lower.includes("failed to get segment")) {
     return t.overlay.transcriptionFailed;
+  }
+  if (lower.includes("no microphone input detected")) {
+    return t.overlay.noInputDetected;
   }
   if (lower.includes("no default input device")) {
     return t.overlay.noMicrophone;
@@ -58,8 +61,16 @@ function Overlay() {
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
   usePipelineEvents();
 
-  const onWarning = useCallback(() => {
-    setWarningMessage(t.overlay.optimizationSkipped);
+  const onWarning = useCallback((warning: PipelineWarning) => {
+    if (warning.code === "no_input_detected") {
+      setWarningMessage(t.overlay.noInputDetected);
+      return;
+    }
+    if (warning.code === "optimization_skipped") {
+      setWarningMessage(t.overlay.optimizationSkipped);
+      return;
+    }
+    setWarningMessage(warning.message);
   }, [t]);
 
   usePipelineWarnings(onWarning);

@@ -26,6 +26,8 @@ export default function Settings() {
     checkModelStatus,
     loadModels,
     checkModelRecommendation,
+    loadInputDevices,
+    loadActiveInputDevice,
   } = useSettingsStore();
 
   usePipelineEvents();
@@ -36,8 +38,10 @@ export default function Settings() {
     });
     checkModelStatus();
     loadModels();
+    loadInputDevices();
+    loadActiveInputDevice();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadConfig, checkModelStatus, loadModels, checkModelRecommendation]);
+  }, [loadConfig, checkModelStatus, loadModels, checkModelRecommendation, loadInputDevices, loadActiveInputDevice]);
 
   const handleToast = (message: string, type: "success" | "error") => {
     setToast({ message, type });
